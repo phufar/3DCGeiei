@@ -43,12 +43,11 @@ void CreateShaders()
 
 void CreateOBJ(){
     Mesh* obj1 = new Mesh();
-    bool loaded = obj1 -> CreateMeshFromOBJ("Models/cube.obj");
+    Mesh* obj2 = new Mesh();
+    bool loaded = obj1 -> CreateMeshFromOBJ("Models/cube.obj") && obj2 -> CreateMeshFromOBJ("Models/cube.obj");
     if (loaded)
     {
-        for(int i=0; i<10; i++){
-            meshList.push_back(obj1);
-        }
+        meshList.push_back(obj1);
     }
     else
     {
@@ -61,6 +60,7 @@ int main()
 {
     mainWindow = Window(WIDTH, HEIGHT, 3, 3);
     mainWindow.initialise();
+    glEnable(GL_DEPTH_TEST);
 
     CreateOBJ(); 
     CreateShaders();
@@ -115,13 +115,13 @@ int main()
         //draw here
         shaderList[0].UseShader();
         uniformModel = shaderList[0].GetUniformLocation("model");
-        uniformView = shaderList[0].GetUniformLocation("view");
         uniformProjection = shaderList[0].GetUniformLocation("projection");
+        uniformView = shaderList[0].GetUniformLocation("view");
         
         glm::mat4 view = glm::mat4(1.0f);
 
         //camera pos
-        glm::vec3 cameraPos = glm::vec3(0.0f, 0.0f, 10.0f);
+        glm::vec3 cameraPos = glm::vec3(0.0f, 0.0f, 5.0f);
         glm::vec3 cameraTarget = glm::vec3(0.0f, 0.0f, -1.0f);
         glm::vec3 up = glm::vec3(0.0f, 1.0f, 0.0f);
 
@@ -129,7 +129,7 @@ int main()
         glm::vec3 cameraRight = glm::normalize(glm::cross(cameraDirection, up));
         glm::vec3 cameraUp = glm::normalize(glm::cross(cameraRight, cameraDirection));
 
-        view = glm::lookAt(cameraPos, cameraPos + cameraDirection, cameraUp);
+        view = glm::lookAt(cameraPos, cameraPos + cameraTarget, cameraUp);
 
         glm::vec3 Positions[] = {
             glm::vec3(0.0f, 0.0f, -2.5f),
@@ -144,24 +144,23 @@ int main()
             glm::vec3(-1.3f, 1.0f, -1.5f)
         };
 
-        for(int i = 0; i < Positions->length(); i++){
+        for(int i = 0; i < 10; i++){
             glm::mat4 model = glm::mat4(1.0f);
 
             model = glm::translate(model, Positions[i]);
-            model = glm::scale(model, glm::vec3(0.75f, 0.75f, 0.75f));
-            model = glm::rotate(model, glm::radians(-55.0f), glm::vec3(1.0f, 0.0f, 0.0f));
+            model = glm::scale(model, glm::vec3(1.0f, 1.0f, 1.0f));
 
             glUniformMatrix4fv(uniformModel, 1, GL_FALSE, glm::value_ptr(model));
-            glUniformMatrix4fv(uniformView, 1, GL_FALSE, glm::value_ptr(view));
             glUniformMatrix4fv(uniformProjection, 1, GL_FALSE, glm::value_ptr(projection));
+            glUniformMatrix4fv(uniformView, 1, GL_FALSE, glm::value_ptr(view));
 
             GLuint uniformTexture1 = shaderList[0].GetUniformLocation("texture1");
-            glUniform1d (uniformTexture1, 0);
+            glUniform1i(uniformTexture1, 0);
 
             glActiveTexture(GL_TEXTURE0);
             glBindTexture(GL_TEXTURE_2D, texture1);
 
-            glUniform3fv(shaderList[0].GetUniformLocation("lightColor"), 1,(GLfloat *) &lightColor[0]);
+            glUniform3fv(shaderList[0].GetUniformLocation("lightColour"), 1,(GLfloat *) &lightColor[0]);
             glUniform3fv(shaderList[0].GetUniformLocation("lightPos"), 1,(GLfloat *) &lightPos[0]); 
             glUniform3fv(shaderList[0].GetUniformLocation("viewPos"), 1,(GLfloat *) &cameraPos[0]);
 
