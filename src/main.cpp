@@ -1,175 +1,183 @@
 #undef GLFW_DLL
 #include <iostream>
-#include <stdio.h>
-#include <string>
-#include <string.h>
-
 #include <GL/glew.h>
 #include <GLFW/glfw3.h>
-
 #include <glm/glm.hpp>
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/type_ptr.hpp>
-
-#include <vector>
-#include <cmath>
-
-#include "Libs/Shader.h"
 #include "Libs/Window.h"
 #include "Libs/Mesh.h"
+#include "Libs/Shader.h"
 #include "Libs/stb_image.h"
 
 const GLint WIDTH = 800, HEIGHT = 600;
 
 Window mainWindow;
-std::vector<Mesh *> meshList;
-std::vector<Shader> shaderList;
+Mesh *adultMesh;
+Mesh *kidMesh;
+Mesh *lightMesh;
+Shader *mainShader;
+Shader *lightShader;
 
-//Vertex Shader
-static const char* vShader = "Shaders/shader.vert";
+float yaw = -90.0f, pitch = 0.0f;
+glm::vec3 cameraPos(1.0f, 0.5f, 2.0f);
+glm::vec3 cameraDir(0.0f, -0.3f, -1.0f);
+glm::vec3 upVec(0.0f, 1.0f, 0.0f);
 
-//Fragment Shader
-static const char* fShader = "Shaders/shader.frag";
+unsigned int texAdult, texKid;
 
-glm::vec3 lightColor = glm::vec3(1.0f, 1.0f, 1.0f);
-glm::vec3 lightPos = glm::vec3(5.0f, 5.0f, 0.0f);
-
-void CreateShaders()
+// === Mouse look ===
+void checkMouse()
 {
-    Shader* shader1 = new Shader();
-    shader1->CreateFromFiles(vShader, fShader);
-    shaderList.push_back(*shader1);
+    double mouseX, mouseY;
+    glfwGetCursorPos(mainWindow.getWindow(), &mouseX, &mouseY);
+    static double lastX = mouseX, lastY = mouseY;
+    float xOffset = static_cast<float>(mouseX - lastX);
+    float yOffset = static_cast<float>(lastY - mouseY);
+    lastX = mouseX;
+    lastY = mouseY;
+
+    float sensitivity = 0.1f;
+    xOffset *= sensitivity;
+    yOffset *= sensitivity;
+    yaw += xOffset;
+    pitch += yOffset;
+    if (pitch > 89.0f)
+        pitch = 89.0f;
+    if (pitch < -89.0f)
+        pitch = -89.0f;
 }
 
-void CreateOBJ(){
-    Mesh* obj1 = new Mesh();
-    Mesh* obj2 = new Mesh();
-    bool loaded = obj1 -> CreateMeshFromOBJ("Models/cube.obj") && obj2 -> CreateMeshFromOBJ("Models/cube.obj");
-    if (loaded)
-    {
-        meshList.push_back(obj1);
-    }
-    else
-    {
-        std::cout << "Failed to load mesh" << std::endl;
-    }
-    
-}
-
-int main()
+// === Texture Loader ===
+unsigned int LoadTexture(const char *path)
 {
-    mainWindow = Window(WIDTH, HEIGHT, 3, 3);
-    mainWindow.initialise();
-    glEnable(GL_DEPTH_TEST);
-
-    CreateOBJ(); 
-    CreateShaders();
-
-    GLuint uniformModel = 0, uniformProjection = 0, uniformView = 0;
-    
-    glm::mat4 projection = glm::perspective(45.0f, (GLfloat)mainWindow.getBufferWidth() / (GLfloat)mainWindow.getBufferHeight(), 0.1f, 100.0f);
-
-    unsigned int texture1;
-
-    int width1, height1, nrChannels1;
-    glGenTextures(1, &texture1);
-    glBindTexture(GL_TEXTURE_2D, texture1);
-
+    unsigned int textureID;
+    glGenTextures(1, &textureID);
+    glBindTexture(GL_TEXTURE_2D, textureID);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
 
-    unsigned char *data1 = stbi_load("Textures/uvmap.png", &width1, &height1, &nrChannels1, 0);
-    if (!data1)
+    int width, height, nrChannels;
+    stbi_set_flip_vertically_on_load(true);
+    unsigned char *data = stbi_load(path, &width, &height, &nrChannels, 0);
+    if (data)
     {
-        std::cerr << "Failed to load texture" << stbi_failure_reason() << "\n";
+        GLenum format = nrChannels == 1 ? GL_RED : (nrChannels == 3 ? GL_RGB : GL_RGBA);
+        glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+        glTexImage2D(GL_TEXTURE_2D, 0, format, width, height, 0, format, GL_UNSIGNED_BYTE, data);
+        glGenerateMipmap(GL_TEXTURE_2D);
     }
     else
     {
-        GLenum format = GL_RGB;
-        if (nrChannels1 == 1)
-            format = GL_RED;
-        else if (nrChannels1 == 3)
-            format = GL_RGB;
-        else if (nrChannels1 == 4)
-            format = GL_RGBA;
-
-        glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
-
-        glTexImage2D(GL_TEXTURE_2D, 0, format, width1, height1, 0, format, GL_UNSIGNED_BYTE, data1);
-        glGenerateMipmap(GL_TEXTURE_2D);
-        stbi_image_free(data1);
+        std::cout << "Failed to load texture: " << path << std::endl;
     }
+    stbi_image_free(data);
+    return textureID;
+}
 
-    //Loop until window closed
+// === Setup Scene ===
+void SetupScene()
+{
+    mainWindow = Window(WIDTH, HEIGHT, 3, 3);
+    mainWindow.initialise();
+
+    adultMesh = new Mesh();
+    if (!adultMesh->CreateMeshFromOBJ("Models/adult.obj"))
+        std::cout << "Failed to load adult.obj\n";
+
+    kidMesh = new Mesh();
+    if (!kidMesh->CreateMeshFromOBJ("Models/kid.obj"))
+        std::cout << "Failed to load kid.obj\n";
+
+    lightMesh = new Mesh();
+    lightMesh->CreateMeshFromOBJ("Models/cube.obj");
+
+    texAdult = LoadTexture("Textures/adult_shaded.png");
+    texKid = LoadTexture("Textures/kid_shaded.png");
+
+    mainShader = new Shader();
+    mainShader->CreateFromFiles("Shaders/shader.vert", "Shaders/shader.frag");
+
+    lightShader = new Shader();
+    lightShader->CreateFromFiles("Shaders/lightshader.vert", "Shaders/lightshader.frag");
+}
+
+// === Main Loop ===
+int main()
+{
+    SetupScene();
+
+    glm::mat4 projection = glm::perspective(
+        glm::radians(45.0f),
+        (float)WIDTH / (float)HEIGHT,
+        0.1f, 100.0f);
+
+    glm::vec3 lightColor(1.0f, 1.0f, 1.0f);
+    glm::vec3 lightPos(3.0f, 3.0f, 1.0f);
+
+    float deltaTime = 0.0f, lastTime = 0.0f;
+
     while (!mainWindow.getShouldClose())
     {
-        //Get + Handle user input events
-        glfwPollEvents();
+        float currentTime = static_cast<float>(glfwGetTime());
+        deltaTime = currentTime - lastTime;
+        lastTime = currentTime;
 
-        //Clear window
-        glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
+        glfwPollEvents();
+        checkMouse();
+
+        glm::vec3 direction;
+        direction.x = cos(glm::radians(yaw)) * cos(glm::radians(pitch));
+        direction.y = sin(glm::radians(pitch));
+        direction.z = sin(glm::radians(yaw)) * cos(glm::radians(pitch));
+        cameraDir = glm::normalize(direction);
+        glm::vec3 cameraRight = glm::normalize(glm::cross(cameraDir, upVec));
+
+        if (glfwGetKey(mainWindow.getWindow(), GLFW_KEY_W) == GLFW_PRESS)
+            cameraPos += cameraDir * 5.0f * deltaTime;
+        if (glfwGetKey(mainWindow.getWindow(), GLFW_KEY_S) == GLFW_PRESS)
+            cameraPos -= cameraDir * 5.0f * deltaTime;
+        if (glfwGetKey(mainWindow.getWindow(), GLFW_KEY_A) == GLFW_PRESS)
+            cameraPos -= cameraRight * 5.0f * deltaTime;
+        if (glfwGetKey(mainWindow.getWindow(), GLFW_KEY_D) == GLFW_PRESS)
+            cameraPos += cameraRight * 5.0f * deltaTime;
+
+        glm::mat4 view = glm::lookAt(cameraPos, cameraPos + cameraDir, upVec);
+
+        glClearColor(0.95f, 0.95f, 0.98f, 1.0f);
         glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 
-        //draw here
-        shaderList[0].UseShader();
-        uniformModel = shaderList[0].GetUniformLocation("model");
-        uniformProjection = shaderList[0].GetUniformLocation("projection");
-        uniformView = shaderList[0].GetUniformLocation("view");
-        
-        glm::mat4 view = glm::mat4(1.0f);
+        mainShader->UseShader();
 
-        //camera pos
-        glm::vec3 cameraPos = glm::vec3(0.0f, 0.0f, 5.0f);
-        glm::vec3 cameraTarget = glm::vec3(0.0f, 0.0f, -1.0f);
-        glm::vec3 up = glm::vec3(0.0f, 1.0f, 0.0f);
+        GLuint modelLoc = mainShader->GetUniformLocation("model");
+        GLuint viewLoc = mainShader->GetUniformLocation("view");
+        GLuint projLoc = mainShader->GetUniformLocation("projection");
 
-        glm::vec3 cameraDirection = glm::normalize(cameraTarget - cameraPos);
-        glm::vec3 cameraRight = glm::normalize(glm::cross(cameraDirection, up));
-        glm::vec3 cameraUp = glm::normalize(glm::cross(cameraRight, cameraDirection));
+        glUniformMatrix4fv(viewLoc, 1, GL_FALSE, glm::value_ptr(view));
+        glUniformMatrix4fv(projLoc, 1, GL_FALSE, glm::value_ptr(projection));
 
-        view = glm::lookAt(cameraPos, cameraPos + cameraTarget, cameraUp);
+        glUniform3fv(mainShader->GetUniformLocation("lightColour"), 1, glm::value_ptr(lightColor));
+        glUniform3fv(mainShader->GetUniformLocation("lightPos"), 1, glm::value_ptr(lightPos));
+        glUniform3fv(mainShader->GetUniformLocation("viewPos"), 1, glm::value_ptr(cameraPos));
 
-        glm::vec3 Positions[] = {
-            glm::vec3(0.0f, 0.0f, -2.5f),
-            glm::vec3(2.0f, 5.0f, -15.0f),
-            glm::vec3(-1.5f, -2.2f, -2.5f),
-            glm::vec3(-3.8f, -2.0f, -12.3f),
-            glm::vec3(2.4f, -0.4f, -3.5f),
-            glm::vec3(-1.7f, 3.0f, -7.5f),
-            glm::vec3(1.3f, -2.0f, -2.5f),
-            glm::vec3(1.5f, 2.0f, -2.5f),
-            glm::vec3(1.5f, 0.2f, -1.5f),
-            glm::vec3(-1.3f, 1.0f, -1.5f)
-        };
+        // === Kid (อยู่ซ้าย, หันขวา) ===
+        glm::mat4 modelKid(1.0f);
+        modelKid = glm::translate(modelKid, glm::vec3(-1.0f, -0.5f, -3.0f));       // ซ้ายมือ
+        modelKid = glm::rotate(modelKid, glm::radians(90.0f), glm::vec3(0, 1, 0)); // หันขวา (→ มองหา adult)
+        glUniformMatrix4fv(modelLoc, 1, GL_FALSE, glm::value_ptr(modelKid));
+        glBindTexture(GL_TEXTURE_2D, texKid);
+        kidMesh->RenderMesh();
 
-        for(int i = 0; i < 10; i++){
-            glm::mat4 model = glm::mat4(1.0f);
+        // === Adult (อยู่ขวา, หันซ้าย) ===
+        glm::mat4 modelAdult(1.0f);
+        modelAdult = glm::translate(modelAdult, glm::vec3(1.0f, -0.5f, -3.0f));         // ขวามือ
+        modelAdult = glm::rotate(modelAdult, glm::radians(-90.0f), glm::vec3(0, 1, 0)); // หันซ้าย (← มองหา kid)
+        glUniformMatrix4fv(modelLoc, 1, GL_FALSE, glm::value_ptr(modelAdult));
+        glBindTexture(GL_TEXTURE_2D, texAdult);
+        adultMesh->RenderMesh();
 
-            model = glm::translate(model, Positions[i]);
-            model = glm::scale(model, glm::vec3(1.0f, 1.0f, 1.0f));
-
-            glUniformMatrix4fv(uniformModel, 1, GL_FALSE, glm::value_ptr(model));
-            glUniformMatrix4fv(uniformProjection, 1, GL_FALSE, glm::value_ptr(projection));
-            glUniformMatrix4fv(uniformView, 1, GL_FALSE, glm::value_ptr(view));
-
-            GLuint uniformTexture1 = shaderList[0].GetUniformLocation("texture1");
-            glUniform1i(uniformTexture1, 0);
-
-            glActiveTexture(GL_TEXTURE0);
-            glBindTexture(GL_TEXTURE_2D, texture1);
-
-            glUniform3fv(shaderList[0].GetUniformLocation("lightColour"), 1,(GLfloat *) &lightColor[0]);
-            glUniform3fv(shaderList[0].GetUniformLocation("lightPos"), 1,(GLfloat *) &lightPos[0]); 
-            glUniform3fv(shaderList[0].GetUniformLocation("viewPos"), 1,(GLfloat *) &cameraPos[0]);
-
-            //Object
-            meshList[i]->RenderMesh();
-        }
-
-        glUseProgram(0);
-        //end draw
         mainWindow.swapBuffers();
     }
 

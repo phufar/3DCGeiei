@@ -1,52 +1,37 @@
 #version 330 core
 
-in vec4 vCol;
 in vec2 TexCoord;
-in vec3 Normal;
 in vec3 FragPos;
-out vec4 colour;
+in vec3 Normal;
 
-uniform vec3 lightColour;
+out vec4 FragColor;
+
+uniform sampler2D texture_shade; // adult_shaded.png
 uniform vec3 lightPos;
+uniform vec3 lightColour;
 uniform vec3 viewPos;
-
-uniform sampler2D texture2D;
-
-vec3 ambientLight(){
-    float ambientStrength = 0.2f;
-    vec3 ambient = ambientStrength * lightColour;
-    return ambient;
-}
-
-vec3 diffuseLight(){
-    float diffuseStrength = 0.5f;
-
-    vec3 lightDir = normalize(lightPos - FragPos);
-    vec3 norm = normalize(Normal);
-
-    float diff = max(dot(norm, lightDir), 0.0f);
-    vec3 diffuse = diffuseStrength * diff * lightColour;
-    return diffuse;
-
-}
-
-vec3 specularLight(){
-    float specularStrength = 1.0f;
-    float shininess = 64.0f;
-
-    vec3 lightDir = normalize(lightPos - FragPos);
-    vec3 norm = normalize(Normal);
-    vec3 reflectDir = reflect(-lightDir, norm);
-    vec3 viewDir = normalize(viewPos - FragPos);
-
-    float spec = pow(max(dot(viewDir, reflectDir), 0.0f), shininess); 
-
-    vec3 specular = specularStrength * spec * lightColour;
-
-    return specular;
-}
 
 void main()
 {
-    colour = texture(texture2D, TexCoord) * vec4(ambientLight() + diffuseLight() + specularLight(), 1.0); 
+    vec3 shade = texture(texture_shade, TexCoord).rgb;
+
+    // คำนวณเฉพาะ diffuse + ambient เบา ๆ
+    vec3 N = normalize(Normal);
+    vec3 L = normalize(lightPos - FragPos);
+    float diff = max(dot(N, L), 0.0);
+
+    vec3 ambient = 0.3 * shade;   // แสงพื้น
+    vec3 diffuse = diff * shade;  // แสงตกกระทบโดยตรง
+
+    vec3 color = (ambient + diffuse) * lightColour;
+
+    FragColor = vec4(color, 1.0);
+    float fogDensity = 0.25;
+    float distance = length(viewPos - FragPos);
+    float fogFactor = exp(-pow(distance * fogDensity, 2.0));
+    fogFactor = clamp(fogFactor, 0.0, 1.0);
+    vec3 fogColor = vec3(0.95, 0.95, 0.98);
+    vec3 finalColor = mix(fogColor, vec3(FragColor), fogFactor);
+    FragColor = vec4(finalColor, 1.0);
+
 }
