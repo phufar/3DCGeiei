@@ -1,37 +1,95 @@
 #version 330 core
 
+in vec4 vCol;
 in vec2 TexCoord;
-in vec3 FragPos;
 in vec3 Normal;
+in vec3 FragPos;
 
-out vec4 FragColor;
+out vec4 colour;
 
-uniform sampler2D texture_shade; // adult_shaded.png
-uniform vec3 lightPos;
 uniform vec3 lightColour;
+uniform vec3 lightPos;
 uniform vec3 viewPos;
+uniform sampler2D texture2D;
+
+// ================================
+// Default lighting strengths (can be overridden from C++)
+// ================================
+uniform float ambientStrength = 0.2f;   // tone around
+uniform float diffuseStrength = 0.8f;   // diffuse light
+uniform float specularStrength = 0.8f;  // reflection light
+uniform float rimStrength = 0.5f;      // rim light
+uniform float fogStrength = 0.8f;       // fog effect
+
+// ===== Ambient =====
+vec3 ambientLight()
+{
+    vec3 dreamTint = vec3(0.8, 0.85, 1.0); // soft blue-white tint
+    return dreamTint * ambientStrength;
+}
+
+// ===== Diffuse =====
+vec3 diffuseLight()
+{
+    vec3 lightDir = normalize(lightPos - FragPos);
+    vec3 norm = normalize(Normal);
+    float diff = max(dot(norm, lightDir), 0.0f);
+    vec3 softLight = mix(vec3(1.0, 0.9, 0.8), vec3(0.7, 0.8, 1.0), 0.5);
+    return softLight * diff * diffuseStrength;
+}
+
+// ===== Specular =====
+vec3 specularLight()
+{
+    float shininess = 32.0f; // softer highlight
+    vec3 lightDir = normalize(lightPos - FragPos);
+    vec3 norm = normalize(Normal);
+    vec3 viewDir = normalize(viewPos - FragPos);
+    vec3 reflectDir = reflect(-lightDir, norm);
+
+    float spec = pow(max(dot(viewDir, reflectDir), 0.0f), shininess);
+    vec3 glowTone = vec3(1.0, 0.95, 0.85);
+    return glowTone * spec * specularStrength;
+}
+
+// ===== Rim (halo glow) =====
+vec3 rimLight()
+{
+    vec3 norm = normalize(Normal);
+    vec3 viewDir = normalize(viewPos - FragPos);
+    float rim = pow(1.0 - max(dot(viewDir, norm), 0.0), 3.0);
+    vec3 rimColor = vec3(0.9, 0.95, 1.0); // soft white-blue edge
+    return rimColor * rim * rimStrength;
+}
+
+// ===== Fog (dream haze) =====
+vec3 fogEffect(vec3 baseColor)
+{
+    float dist = length(viewPos - FragPos);
+    float fogFactor = smoothstep(2.0, 9.0, dist);
+
+    vec3 fogColor = vec3(0.6, 0.7, 0.9); // light blue-white fog
+    vec3 blended = mix(baseColor, fogColor, fogFactor * fogStrength);
+    return blended;
+}
 
 void main()
 {
-    vec3 shade = texture(texture_shade, TexCoord).rgb;
+    vec3 texColor = texture(texture2D, TexCoord).rgb;
 
-    // คำนวณเฉพาะ diffuse + ambient เบา ๆ
-    vec3 N = normalize(Normal);
-    vec3 L = normalize(lightPos - FragPos);
-    float diff = max(dot(N, L), 0.0);
+    vec3 lighting =
+        ambientLight() +
+        diffuseLight() +
+        specularLight() +
+        rimLight();
 
-    vec3 ambient = 0.3 * shade;   // แสงพื้น
-    vec3 diffuse = diff * shade;  // แสงตกกระทบโดยตรง
+    // Add soft bloom-like effect (simple fake)
+    lighting += rimLight() * 0.3;
 
-    vec3 color = (ambient + diffuse) * lightColour;
+    vec3 result = texColor * lighting;
 
-    FragColor = vec4(color, 1.0);
-    float fogDensity = 0.25;
-    float distance = length(viewPos - FragPos);
-    float fogFactor = exp(-pow(distance * fogDensity, 2.0));
-    fogFactor = clamp(fogFactor, 0.0, 1.0);
-    vec3 fogColor = vec3(0.95, 0.95, 0.98);
-    vec3 finalColor = mix(fogColor, vec3(FragColor), fogFactor);
-    FragColor = vec4(finalColor, 1.0);
+    // Fog overlay
+    result = fogEffect(result);
 
+    colour = vec4(result, 1.0);
 }
