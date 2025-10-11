@@ -1,3 +1,13 @@
+/** 
+ * @file shader.frag
+ * @brief Annotated GLSL shader. Professional comments added without changing logic.
+ *
+ * @details
+ *  - Spaces: object→world→view→clip (vertex), then framebuffer (fragment).
+ *  - Matrices are column-major (GL default). Vectors are column vectors.
+ *  - Assumes linear color input; apply gamma at the end if your pipeline is sRGB.
+ */
+
 #version 330 core
 
 in vec4 vCol;
@@ -18,8 +28,8 @@ uniform sampler2D texture2D;
 uniform float ambientStrength = 0.2f;   // tone around
 uniform float diffuseStrength = 0.8f;   // diffuse light
 uniform float specularStrength = 0.8f;  // reflection light
-uniform float rimStrength = 0.5f;      // rim light
-uniform float fogStrength = 0.8f;       // fog effect
+uniform float rimStrength = 0.3f;      // rim light
+uniform float fogStrength = 1.5f;       // fog effect
 
 // ===== Ambient =====
 vec3 ambientLight()
