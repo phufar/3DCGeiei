@@ -92,4 +92,4 @@ void main()
     result = fogEffect(result);
 
     colour = vec4(result, 1.0);
-}
+}s
